@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CampusVoice</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box;font-family:Arial,sans-serif}body{margin:0;background:#f4f6f9;color:#222}
+    header{background:#1e3a8a;color:white;padding:20px;text-align:center}header h1{font-size:30px;margin:4px}
+    .container{max-width:900px;margin:30px auto;padding:20px}.card{background:white;padding:25px;margin-bottom:25px;border-radius:12px;box-shadow:0 3px 12px #00000014}
+    h2{margin:0 0 18px;color:#1e3a8a}label{display:block;margin:15px 0 6px;font-weight:bold}
+    input,select,textarea{width:100%;padding:12px;border:1px solid #ccc;border-radius:7px;font-size:15px}textarea{height:120px;resize:vertical}
+    button{margin-top:12px;padding:12px 20px;border:0;border-radius:7px;background:#1e3a8a;color:white;font-size:16px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}.privacy{background:#e8f0fe;padding:15px;border-radius:8px;margin:15px 0;line-height:1.5;overflow-wrap:anywhere}
+    .result{display:none;background:#ecfdf5;border:1px solid #10b981;padding:18px;border-radius:8px;margin-top:20px}.complaint-id{font-size:22px;font-weight:bold;margin-top:8px}
+    #loginBox{max-width:500px;margin:35px auto;padding:30px;background:white;border-radius:18px;box-shadow:0 8px 25px #0000001f;text-align:center}
+    #loginBox input,#loginBox button{width:90%;margin:8px auto}#loginMessage{margin-top:15px;overflow-wrap:anywhere}
+    footer{text-align:center;padding:20px;color:#666;font-size:14px}#appContent{display:none}
+    @media(max-width:600px){.container{margin:10px auto;padding:12px}.card{padding:18px}header h1{font-size:25px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-size:45px">🎓</div>
+    <h1>CampusVoice</h1>
+    <p>Speak Freely. Improve Your Campus.</p>
+    <p style="font-size:14px;opacity:.9">Campus Complaint & Support Portal</p>
+  </header>
+
+  <section id="loginBox">
+    <h2>🎓 Student Login</h2>
+    <p style="color:#666;font-size:14px;margin-bottom:20px">Login to submit and track your campus complaints securely.</p>
+    <form id="loginForm">
+      <input type="email" id="loginEmail" placeholder="📧 Email" autocomplete="username" required>
+      <input type="password" id="loginPassword" placeholder="🔒 Password" autocomplete="current-password" required>
+      <button id="loginButton" type="submit">🔐 Login</button>
+    </form>
+    <button type="button" onclick="forgotPassword()" style="background:transparent;color:#2563eb;margin-top:0">Forgot Password?</button>
+    <p id="loginMessage" role="status" aria-live="polite"></p>
+    <hr style="margin:20px 0">
+    <p>Don't have an account?</p>
+    <button type="button" onclick="location.href='signup.html'">📝 Create Account</button>
+    <hr style="margin:20px 0">
+    <p>Are you an Admin?</p>
+    <button type="button" onclick="location.href='admin.html'" style="background:#374151">🛡️ Admin Login</button>
+  </section>
+
+  <main id="appContent">
+    <div class="container">
+      <div class="card">
+        <h2>📝 Submit Complaint</h2>
+        <div class="privacy"><strong>🔒 Your Privacy Matters</strong><br>Your name and personal identity are not displayed with your complaint. Your account is used securely to let you track your own complaint.</div>
+        <form id="complaintForm">
+          <label for="category">Complaint Category</label>
+          <select id="category" required>
+            <option value="">Select Category</option><option>Classroom</option><option>Faculty</option><option>Laboratory</option><option>Library</option><option>Computer / Internet</option><option>Cleanliness</option><option>Infrastructure</option><option>Other</option>
+          </select>
+          <label for="location">Location</label>
+          <input type="text" id="location" placeholder="Example: Room 204" maxlength="150" required>
+          <label for="complaint">Complaint</label>
+          <textarea id="complaint" placeholder="Describe your complaint..." maxlength="5000" required></textarea>
+          <button id="submitButton" type="submit">Submit Complaint</button>
+        </form>
+        <div class="result" id="result"><strong>✅ Complaint submitted successfully!</strong><p>Your Complaint ID is:</p><div class="complaint-id" id="complaintId"></div><p style="margin-top:10px">Please save this ID to check your complaint status.</p></div>
+      </div>
+
+      <div class="card">
+        <h2>🔎 Track Complaint</h2>
+        <label for="trackId">Complaint ID</label>
+        <input type="text" id="trackId" placeholder="Example: CMP-12345" maxlength="20">
+        <button type="button" id="trackButton" onclick="trackComplaint()">Track Complaint</button>
+        <div id="trackResult" style="margin-top:20px" aria-live="polite"></div>
+      </div>
+      <button type="button" onclick="logoutStudent()">Logout</button>
+    </div>
+  </main>
+
+  <footer>CampusVoice © 2026 | College Complaint System</footer>
+
+  <script>
+    const SUPABASE_URL = "https://etreifswdsgcvtowwcwv.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_jlCT7TmfGZns53t9NtkQMQ_E_n955It";
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
+    }
+
+    async function verifyStudentSession() {
+      const { data: { user }, error: userError } = await supabaseClient.auth.getUser();
+      if (userError || !user) return false;
+      const { data: roleData, error: roleError } = await supabaseClient.from("user_roles")
+        .select("role").eq("user_id", user.id).maybeSingle();
+      if (roleError || roleData?.role !== "student") {
+        await supabaseClient.auth.signOut();
+        return false;
+      }
+      document.getElementById("loginBox").style.display = "none";
+      document.getElementById("appContent").style.display = "block";
+      return true;
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = document.getElementById("loginMessage");
+      const button = document.getElementById("loginButton");
+      button.disabled = true;
+      message.textContent = "Signing in...";
+      try {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+          email: document.getElementById("loginEmail").value.trim(),
+          password: document.getElementById("loginPassword").value
+        });
+        if (error) throw error;
+        const { data: roleData, error: roleError } = await supabaseClient.from("user_roles")
+          .select("role").eq("user_id", data.user.id).maybeSingle();
+        if (roleError || !roleData) throw new Error("Account role could not be verified. Contact the project admin.");
+        if (roleData.role !== "student") throw new Error("This account is registered as Admin. Please use Admin Login.");
+        document.getElementById("loginBox").style.display = "none";
+        document.getElementById("appContent").style.display = "block";
+        message.textContent = "";
+      } catch (error) {
+        await supabaseClient.auth.signOut();
+        message.textContent = "❌ " + (error.message || "Login failed.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    async function forgotPassword() {
+      const email = document.getElementById("loginEmail").value.trim();
+      const message = document.getElementById("loginMessage");
+      if (!email) { message.textContent = "Enter your registered email first."; return; }
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: "https://saidevre1120-maker.github.io/CampusVoice/"
+      });
+      message.textContent = error ? "❌ " + error.message : "✅ Password reset email sent. Check your inbox.";
+    }
+
+    async function logoutStudent() {
+      await supabaseClient.auth.signOut();
+      location.reload();
+    }
+
+    document.getElementById("complaintForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = document.getElementById("submitButton");
+      const category = document.getElementById("category").value;
+      const locationValue = document.getElementById("location").value.trim();
+      const complaintText = document.getElementById("complaint").value.trim();
+      if (!category || !locationValue || !complaintText) return;
+      button.disabled = true;
+      button.textContent = "Submitting...";
+      try {
+        const { data: { user }, error: userError } = await supabaseClient.auth.getUser();
+        if (userError || !user) throw new Error("Please log in again.");
+        let complaintId;
+        let inserted = false;
+        for (let attempt = 0; attempt < 3 && !inserted; attempt++) {
+          complaintId = "CMP-" + Math.floor(10000 + Math.random() * 90000);
+          const { error } = await supabaseClient.from("complaints").insert({
+            complaint_id: complaintId, category, location: locationValue,
+            complaint_text: complaintText, status: "Pending", student_id: user.id
+          });
+          if (!error) inserted = true;
+          else if (error.code !== "23505") throw error;
+        }
+        if (!inserted) throw new Error("Could not generate a unique Complaint ID. Please submit again.");
+        document.getElementById("complaintId").textContent = complaintId;
+        document.getElementById("result").style.display = "block";
+        document.getElementById("trackId").value = complaintId;
+        event.target.reset();
+      } catch (error) {
+        alert("❌ Complaint submit nahi hui: " + (error.message || "Please try again."));
+      } finally {
+        button.disabled = false;
+        button.textContent = "Submit Complaint";
+      }
+    });
+
+    async function trackComplaint() {
+      const id = document.getElementById("trackId").value.trim().toUpperCase();
+      const result = document.getElementById("trackResult");
+      const button = document.getElementById("trackButton");
+      if (!id) { result.textContent = "⚠️ Please enter a Complaint ID."; return; }
+      button.disabled = true;
+      result.textContent = "Checking complaint...";
+      try {
+        const { data, error } = await supabaseClient.rpc("get_complaint", { p_complaint_id: id });
+        if (error) throw error;
+        if (!data || data.length === 0) { result.textContent = "❌ Complaint not found. Please check the ID."; return; }
+        const c = data[0];
+        result.innerHTML = `<div class="privacy"><strong>Complaint ID:</strong> ${escapeHtml(c.complaint_id)}<br><br><strong>Category:</strong> ${escapeHtml(c.category)}<br><strong>Location:</strong> ${escapeHtml(c.location || "Not provided")}<br><br><strong>Status:</strong> ${escapeHtml(c.status)}<br><strong>Admin Response:</strong> ${escapeHtml(c.admin_response || "No response yet")}</div>`;
+      } catch (error) {
+        result.textContent = "❌ Error checking complaint: " + (error.message || "Please try again.");
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // Restore the student area only when the saved session belongs to a student.
+    verifyStudentSession().catch(() => {});
+  </script>
+</body>
+</html>

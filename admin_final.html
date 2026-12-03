@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CampusVoice Admin</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;padding:20px;color:#1f2937}
+    h1{text-align:center;color:#123c69}.container{max-width:1000px;margin:auto}
+    .complaint{background:#fff;padding:20px;margin:15px 0;border-radius:12px;box-shadow:0 3px 10px #00000014;overflow-wrap:anywhere}
+    .complaint h3{margin-top:0;color:#123c69}select,textarea,button,input{width:100%;padding:11px;margin-top:8px;margin-bottom:12px;border-radius:6px;border:1px solid #ccc;font:inherit}
+    textarea{min-height:90px;resize:vertical}button{background:#123c69;color:white;border:0;cursor:pointer}button:hover{background:#0b2d4d}button:disabled{opacity:.6;cursor:wait}
+    #loginBox{max-width:400px;margin:50px auto;background:#fff;padding:25px;border-radius:12px;box-shadow:0 3px 10px #00000014}#dashboard{display:none}
+    #loginMessage,#dashboardMessage{line-height:1.5;overflow-wrap:anywhere}.topbar{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.topbar button{width:auto;padding:10px 16px}
+  </style>
+</head>
+<body>
+  <section id="loginBox">
+    <h1>Admin Login</h1>
+    <form id="loginForm">
+      <input type="email" id="email" placeholder="Admin Email" autocomplete="username" required>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
+      <button id="loginButton" type="submit">Login</button>
+    </form>
+    <p id="loginMessage" role="status" aria-live="polite"></p>
+  </section>
+
+  <main id="dashboard" class="container">
+    <div class="topbar"><button type="button" onclick="loadComplaints()">Refresh Complaints</button><button type="button" onclick="logout()">Logout</button></div>
+    <h1>CampusVoice Admin Dashboard</h1>
+    <p id="dashboardMessage" role="status" aria-live="polite"></p>
+    <div id="complaintsList"></div>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://etreifswdsgcvtowwcwv.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_jlCT7TmfGZns53t9NtkQMQ_E_n955It";
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
+    }
+
+    async function verifyAdmin() {
+      const { data: { user }, error: userError } = await supabaseClient.auth.getUser();
+      if (userError || !user) return false;
+      const { data: roleData, error: roleError } = await supabaseClient
+        .from("user_roles").select("role").eq("user_id", user.id).maybeSingle();
+      if (roleError || roleData?.role !== "admin") return false;
+      document.getElementById("loginBox").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+      await loadComplaints();
+      return true;
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = document.getElementById("loginMessage");
+      const button = document.getElementById("loginButton");
+      button.disabled = true;
+      message.textContent = "Checking account...";
+      try {
+        const { error } = await supabaseClient.auth.signInWithPassword({
+          email: document.getElementById("email").value.trim(),
+          password: document.getElementById("password").value
+        });
+        if (error) throw error;
+        const allowed = await verifyAdmin();
+        if (!allowed) {
+          await supabaseClient.auth.signOut();
+          message.textContent = "❌ Access denied. This account is not registered as an admin.";
+        }
+      } catch (error) {
+        message.textContent = "❌ Login failed: " + (error.message || "Please try again.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    async function loadComplaints() {
+      const list = document.getElementById("complaintsList");
+      const statusMessage = document.getElementById("dashboardMessage");
+      list.textContent = "Loading complaints...";
+      const { data, error } = await supabaseClient.from("complaints").select("*").order("created_at", { ascending: false });
+      if (error) {
+        list.textContent = "❌ Could not load complaints: " + error.message;
+        return;
+      }
+      if (!data || data.length === 0) {
+        list.textContent = "No complaints found.";
+        return;
+      }
+      list.innerHTML = data.map(c => `
+        <article class="complaint">
+          <h3>Complaint ID: ${escapeHtml(c.complaint_id)}</h3>
+          <p><strong>Category:</strong> ${escapeHtml(c.category)}</p>
+          <p><strong>Location:</strong> ${escapeHtml(c.location || "Not provided")}</p>
+          <p><strong>Complaint:</strong><br>${escapeHtml(c.complaint_text).replace(/\n/g,"<br>")}</p>
+          <label for="status-${Number(c.id)}">Status</label>
+          <select id="status-${Number(c.id)}">
+            <option value="Pending" ${c.status === "Pending" ? "selected" : ""}>Pending</option>
+            <option value="In Progress" ${c.status === "In Progress" ? "selected" : ""}>In Progress</option>
+            <option value="Resolved" ${c.status === "Resolved" ? "selected" : ""}>Resolved</option>
+          </select>
+          <label for="response-${Number(c.id)}">Admin Response</label>
+          <textarea id="response-${Number(c.id)}" placeholder="Write response...">${escapeHtml(c.admin_response || "")}</textarea>
+          <button type="button" onclick="updateComplaint(${Number(c.id)})">Update Complaint</button>
+        </article>`).join("");
+      statusMessage.textContent = `Loaded ${data.length} complaint(s).`;
+    }
+
+    async function updateComplaint(id) {
+      const status = document.getElementById("status-" + id).value;
+      const response = document.getElementById("response-" + id).value.trim();
+      const { error } = await supabaseClient.from("complaints")
+        .update({ status, admin_response: response }).eq("id", id);
+      if (error) {
+        alert("❌ Update failed: " + error.message);
+        return;
+      }
+      alert("✅ Complaint updated successfully!");
+      await loadComplaints();
+    }
+
+    async function logout() {
+      await supabaseClient.auth.signOut();
+      window.location.href = "index.html";
+    }
+
+    // If a valid admin session already exists, open the dashboard; otherwise show login.
+    verifyAdmin().then(allowed => {
+      if (!allowed) {
+        // Do not automatically sign out here: the login form can still be used.
+      }
+    }).catch(() => {});
+  </script>
+</body>
+</html>

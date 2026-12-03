@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account | CampusVoice</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box;font-family:Arial,sans-serif}
+    body{min-height:100vh;margin:0;padding:20px;background:linear-gradient(135deg,#eef4ff,#f8fbff);display:flex;justify-content:center;align-items:center}
+    .signup-card{width:100%;max-width:390px;background:#fff;padding:32px;border-radius:18px;box-shadow:0 10px 35px #0000001f;text-align:center}
+    .logo{font-size:42px;margin-bottom:8px}h1{color:#172554;margin:0 0 8px}.subtitle{color:#64748b;font-size:14px;margin:0 0 24px}
+    input{width:100%;padding:13px;margin-bottom:14px;border:1px solid #cbd5e1;border-radius:9px;font-size:15px}
+    button{width:100%;padding:13px;border:0;border-radius:9px;background:#2563eb;color:white;font-size:16px;font-weight:bold;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}#message{margin-top:15px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.back{display:inline-block;margin-top:20px;color:#2563eb;text-decoration:none;font-size:14px}
+  </style>
+</head>
+<body>
+  <main class="signup-card">
+    <div class="logo">🎓</div>
+    <h1>CampusVoice</h1>
+    <p class="subtitle">Create your student account</p>
+    <form id="signupForm">
+      <input type="email" id="signupEmail" placeholder="Enter your email" autocomplete="email" required>
+      <input type="password" id="signupPassword" placeholder="Create password (minimum 6 characters)" autocomplete="new-password" minlength="6" required>
+      <input type="password" id="confirmPassword" placeholder="Confirm password" autocomplete="new-password" minlength="6" required>
+      <button id="signupButton" type="submit">📝 Create Account</button>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+    <a href="index.html" class="back">← Back to Login</a>
+  </main>
+  <script>
+    const SUPABASE_URL = "https://etreifswdsgcvtowwcwv.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_jlCT7TmfGZns53t9NtkQMQ_E_n955It";
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    document.getElementById("signupForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const email = document.getElementById("signupEmail").value.trim();
+      const password = document.getElementById("signupPassword").value;
+      const confirmPassword = document.getElementById("confirmPassword").value;
+      const message = document.getElementById("message");
+      const button = document.getElementById("signupButton");
+      message.textContent = "";
+      if (password !== confirmPassword) {
+        message.textContent = "❌ Passwords do not match.";
+        return;
+      }
+      if (password.length < 6) {
+        message.textContent = "❌ Password must be at least 6 characters.";
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Creating account...";
+      try {
+        const { data, error } = await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: "https://saidevre1120-maker.github.io/CampusVoice/" }
+        });
+        if (error) throw error;
+        message.textContent = data.session
+          ? "✅ Account created. You can now sign in from the login page."
+          : "✅ Signup submitted. Check your email and confirm your account, then return to Student Login.";
+        document.getElementById("signupForm").reset();
+      } catch (error) {
+        message.textContent = "❌ " + (error.message || "Could not create account.");
+      } finally {
+        button.disabled = false;
+        button.textContent = "📝 Create Account";
+      }
+    });
+  </script>
+</body>
+</html>
